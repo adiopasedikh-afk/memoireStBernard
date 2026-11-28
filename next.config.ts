@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-const BACKEND_TUNNEL_URL = process.env.BACKEND_API_URL || 'https://bdsaintbernard.youandme.cloud';
+const BACKEND_TUNNEL_URL = process.env.BACKEND_API_URL || 'https://bd.sanspapiersaintbernard.site';
 
 const nextConfig: NextConfig = {
   async rewrites() {
