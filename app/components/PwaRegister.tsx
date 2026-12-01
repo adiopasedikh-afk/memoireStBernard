@@ -14,16 +14,25 @@ export function PwaRegister() {
   useEffect(() => {
     // 1. Enregistrement du Service Worker
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
+      if (process.env.NODE_ENV === 'development') {
         navigator.serviceWorker
-          .register('/sw.js')
-          .then((registration) => {
-            console.log('✅ PWA Service Worker enregistré:', registration.scope);
-          })
+          .getRegistrations()
+          .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
           .catch((error) => {
-            console.warn('⚠️ Échec enregistrement Service Worker:', error);
+            console.warn('⚠️ Échec de désenregistrement du Service Worker en développement:', error);
           });
-      });
+      } else {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker
+            .register('/sw.js')
+            .then((registration) => {
+              console.log('✅ PWA Service Worker enregistré:', registration.scope);
+            })
+            .catch((error) => {
+              console.warn('⚠️ Échec enregistrement Service Worker:', error);
+            });
+        });
+      }
     }
 
     // 2. Écoute de l'événement d'installation PWA

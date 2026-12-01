@@ -8,7 +8,7 @@ This API is intended for PHP 8.2+ with PDO MySQL and MySQL 8.0+ (or a compatible
 2. Set `DB_NAME`, `DB_USER`, and `DB_PASSWORD` for a local MySQL database.
 3. Keep `.env` private; it is excluded from Git.
 4. Import `database/migrations/001_initial_schema.sql` into the database.
-5. On an existing database, apply each subsequent migration in order through `database/migrations/010_carousel_image_position.sql`.
+5. On an existing database, apply each subsequent migration in order through `database/migrations/011_local_destins_portraits.sql`.
 6. Set the Next.js `NEXT_PUBLIC_API_URL` to `http://localhost:8098`.
 7. Set `APP_ORIGIN` to the exact local Next.js origin and `APP_BASE_URL` to the API origin.
 8. Start the API for local development:

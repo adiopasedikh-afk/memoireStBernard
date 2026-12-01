@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import BannerManager, { type BannerItem } from '../components/banner/BannerManager';
 import CarrouselManager, { type CarouselSlide } from '../components/carrousel/CarrouselManager';
 import { ApiError, apiRequest, clearApiSession } from '@/app/lib/api';
 import ContributionsManager from './ContributionsManager';
@@ -19,17 +18,15 @@ interface AdminDashboard {
     totalArticles: number;
     uniqueUsers: number;
     totalDonations: number;
-    totalBannerRevenue: number;
   };
   carouselSlides: CarouselSlide[];
   carouselPaused: boolean;
-  banners: BannerItem[];
   galleryItems?: GalleryItem[];
   destinsPortraits?: DestinsPortrait[];
   videosArchives?: VideoArchive[];
 }
 
-type AdminTab = 'contributions' | 'banners' | 'carousel' | 'gallery' | 'destins' | 'videos' | 'inbox' | 'users' | 'all';
+type AdminTab = 'contributions' | 'carousel' | 'gallery' | 'destins' | 'videos' | 'inbox' | 'users' | 'all';
 
 interface AdminUser {
   email: string;
@@ -52,17 +49,6 @@ export default function AdminPage() {
         ...current.metrics,
         pendingArticles: pending,
         totalArticles: total,
-      },
-    } : current);
-  }, []);
-
-  const handleBannersChange = useCallback((banners: BannerItem[]) => {
-    setDashboard((current) => current ? {
-      ...current,
-      banners,
-      metrics: {
-        ...current.metrics,
-        totalBannerRevenue: banners.reduce((sum, banner) => banner.payment_status === 'paid' ? sum + Number(banner.price_amount || 0) : sum, 0),
       },
     } : current);
   }, []);
@@ -165,7 +151,6 @@ export default function AdminPage() {
     { label: 'Total Contributions', value: dashboard.metrics.totalArticles, color: 'text-emerald-600', tab: 'contributions' as AdminTab },
     { label: 'Membres actifs', value: dashboard.metrics.uniqueUsers, color: 'text-indigo-600', tab: 'users' as AdminTab },
     { label: 'Dons collectés', value: `${Number(dashboard.metrics.totalDonations || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`, color: 'text-purple-600' },
-    { label: 'Recettes publicitaires', value: `${dashboard.metrics.totalBannerRevenue.toFixed(2)} €`, color: 'text-emerald-700', tab: 'banners' as AdminTab },
   ];
 
   const tabs: { id: AdminTab; label: string; count?: number; highlight?: boolean; icon: React.ReactNode }[] = [
@@ -177,16 +162,6 @@ export default function AdminPage() {
       icon: (
         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-        </svg>
-      ),
-    },
-    {
-      id: 'banners',
-      label: 'Bannières & Partenaires',
-      count: dashboard.banners.length,
-      icon: (
-        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
         </svg>
       ),
     },
@@ -296,7 +271,7 @@ export default function AdminPage() {
       )}
 
       {/* Cartes statistiques (cliquables pour basculer directement sur le pavé correspondant) */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" aria-label="Statistiques">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Statistiques">
         {metrics.map((metric) => (
           <div
             key={metric.label}
@@ -359,13 +334,6 @@ export default function AdminPage() {
             currentAdminEmail={user.email}
             onContributionMetricsChange={handleContributionMetricsChange}
           />
-        </section>
-
-        <section
-          aria-labelledby="tab-banners"
-          className={activeTab === 'banners' || activeTab === 'all' ? 'space-y-6' : 'hidden'}
-        >
-          <BannerManager initialBanners={dashboard.banners} onBannersChange={handleBannersChange} />
         </section>
 
         <section

@@ -288,7 +288,7 @@ export default function DestinsManager({ initialPortraits = [], onPortraitsChang
                   setFileKey((k) => k + 1);
                 }
               }}
-              placeholder="https://images.unsplash.com/..."
+              placeholder="https://exemple.fr/portrait.jpg"
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
             />
           </div>

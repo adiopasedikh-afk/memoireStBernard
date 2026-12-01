@@ -39,6 +39,10 @@ function setStoredCsrfToken(token: string | null): void {
 }
 
 export function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined' && process.env.NODE_ENV === 'development') {
+    return '';
+  }
+
   // Sur Vercel (HTTPS), cibler directement le backend permanent sur le VPS
   if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
     return 'https://bd.sanspapiersaintbernard.site';

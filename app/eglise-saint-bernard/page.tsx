@@ -1,3 +1,5 @@
+import Image from 'next/image';
+
 export default function EgliseSaintBernardPage() {
     return (
         <main className="min-h-screen bg-slate-950 text-slate-100 py-12 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto space-y-8">
@@ -10,14 +12,28 @@ export default function EgliseSaintBernardPage() {
                 </h1>
             </div>
 
-            {/* PHOTO DE L'ÉGLISE */}
-            <div className="relative h-80 w-full rounded-2xl overflow-hidden border border-slate-800 shadow-2xl">
-                <img
-                    src="https://images.unsplash.com/photo-1541872703-74c5e44368f9?q=80&w=1200&auto=format&fit=crop"
-                    alt="Église Saint-Bernard de la Goutte d'Or"
-                    className="w-full h-full object-cover"
-                />
-            </div>
+            <figure className="space-y-2">
+                <div className="relative h-80 w-full overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+                    <Image
+                        src="/images/carousel/9ebca66a14a4f2c175f6abb0d8b0cb18.jpg"
+                        alt="Façade et clocher de l’église Saint-Bernard de la Chapelle, Paris 18e"
+                        fill
+                        sizes="(min-width: 1024px) 896px, 100vw"
+                        className="object-cover object-[50%_30%]"
+                    />
+                </div>
+                <figcaption className="text-xs text-slate-400">
+                    Source :{' '}
+                    <a
+                        href="https://p.monumentum.fr/galerie/maxi/00505/505159-francais-eglise-saint-bernard-de-la-chapelle-paris.jpg"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline underline-offset-2 hover:text-amber-300"
+                    >
+                        Monumentum ↗
+                    </a>
+                </figcaption>
+            </figure>
 
             {/* HISTORIQUE */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 space-y-4 text-slate-300 text-sm leading-relaxed">

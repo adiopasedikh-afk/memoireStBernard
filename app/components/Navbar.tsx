@@ -2,96 +2,148 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { dossierGroups } from '@/app/lib/navigation';
 
 export function Navbar() {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [activeDossier, setActiveDossier] = useState<string | null>(null);
+
+    const closeMenus = () => {
+        setActiveDossier(null);
+        setMobileMenuOpen(false);
+    };
+
+    const toggleDossier = (dossierId: string) => {
+        setActiveDossier((current) => current === dossierId ? null : dossierId);
+    };
 
     return (
-        <header className="sticky top-0 z-50 bg-slate-950/90 backdrop-blur-md border-b border-slate-800">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-                {/* LOGO */}
-                <Link href="/" className="flex items-center gap-3 group">
+        <header className="sticky top-0 z-50 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md">
+            <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+                <Link href="/" onClick={closeMenus} className="group flex shrink-0 items-center gap-3">
                     <span className="text-3xl transition-transform group-hover:scale-110">🏛️</span>
                     <div>
-                        <h1 className="text-base font-serif font-bold text-amber-500 tracking-wide">
+                        <h1 className="font-serif text-base font-bold tracking-wide text-amber-500">
                             Mémoires de Saint-Bernard
                         </h1>
-                        <p className="text-[10px] text-slate-400 tracking-wider uppercase">
-                            1996 • La Goutte d'Or
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                            1996 • La Goutte d&apos;Or
                         </p>
                     </div>
                 </Link>
 
-                {/* NAVIGATION DESKTOP */}
-                <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-                    <Link href="/" className="text-slate-300 hover:text-amber-400 transition-colors">
-                        Accueil
-                    </Link>
-                    <Link href="/galerie" className="text-slate-300 hover:text-amber-400 transition-colors flex items-center gap-1">
-                        <span>✨</span> Galerie des Sans-Papiers
-                    </Link>
-                    <Link href="/destins" className="text-slate-300 hover:text-amber-400 transition-colors flex items-center gap-1">
-                        <span>👥</span> Destins
-                    </Link>
-                    <Link href="/videos" className="text-slate-300 hover:text-amber-400 transition-colors flex items-center gap-1">
-                        <span>🎬</span> Vidéos
-                    </Link>
-                    <Link href="/a-propos" className="text-slate-300 hover:text-amber-400 transition-colors">
-                        À Propos
-                    </Link>
-                    <Link href="/contact" className="text-slate-300 hover:text-amber-400 transition-colors">
-                        Contact
-                    </Link>
-                    <Link
-                        href="/faire-un-don"
-                        className="ml-2 px-4 py-2 text-xs font-semibold rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/30 hover:bg-amber-500 hover:text-slate-950 transition-all shadow-md"
-                    >
-                        faire un don
-                    </Link>
-                    <Link
-                        href="/login"
-                        className="ml-2 px-4 py-2 text-xs font-semibold rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/30 hover:bg-amber-500 hover:text-slate-950 transition-all shadow-md"
-                    >
-                        🔒 Espace Association
-                    </Link>
+                <nav aria-label="Navigation principale" className="hidden text-xs font-medium lg:block">
+                    <ul className="flex items-center gap-1">
+                        <li>
+                            <Link
+                                href="/"
+                                className="whitespace-nowrap rounded-lg px-2.5 py-2 text-slate-300 transition-colors hover:text-amber-400"
+                            >
+                                Accueil
+                            </Link>
+                        </li>
+                        {dossierGroups.map((dossier) => {
+                            const isOpen = activeDossier === dossier.id;
+
+                            return (
+                                <li
+                                    key={dossier.id}
+                                    className="relative"
+                                    onMouseEnter={() => setActiveDossier(dossier.id)}
+                                    onMouseLeave={() => setActiveDossier((current) => current === dossier.id ? null : current)}
+                                >
+                                    <button
+                                        type="button"
+                                        aria-expanded={isOpen}
+                                        aria-controls={isOpen ? `desktop-dossier-${dossier.id}` : undefined}
+                                        onClick={() => setActiveDossier(dossier.id)}
+                                        className={`flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-2 transition-colors hover:bg-slate-800 hover:text-amber-400 ${
+                                            isOpen ? 'bg-slate-800 text-amber-400' : 'text-slate-300'
+                                        }`}
+                                    >
+                                        {dossier.label}
+                                        <span aria-hidden="true" className="text-[10px]">▾</span>
+                                    </button>
+                                    {isOpen && (
+                                        <ul
+                                            id={`desktop-dossier-${dossier.id}`}
+                                            className="absolute left-0 top-full z-50 w-72 rounded-xl border border-slate-700 bg-slate-900 p-2 shadow-2xl"
+                                        >
+                                            {dossier.links.map((link) => (
+                                                <li key={`${dossier.id}-${link.href}`}>
+                                                    <Link
+                                                        href={link.href}
+                                                        onClick={closeMenus}
+                                                        className="block rounded-lg px-3 py-2.5 text-slate-300 transition-colors hover:bg-slate-800 hover:text-amber-400"
+                                                    >
+                                                        {link.label}
+                                                    </Link>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
                 </nav>
 
-                {/* BOUTON MENU MOBILE */}
                 <button
-                    onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                    className="md:hidden text-slate-300 p-2 text-2xl focus:outline-none"
+                    type="button"
+                    aria-label={mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+                    aria-expanded={mobileMenuOpen}
+                    onClick={() => {
+                        setMobileMenuOpen((isOpen) => !isOpen);
+                        setActiveDossier(null);
+                    }}
+                    className="p-2 text-2xl text-slate-300 focus:outline-none lg:hidden"
                 >
                     {mobileMenuOpen ? '✕' : '☰'}
                 </button>
             </div>
 
-            {/* MENU MOBILE DROPDOWN */}
             {mobileMenuOpen && (
-                <nav className="md:hidden bg-slate-900 border-b border-slate-800 px-4 py-4 space-y-3">
-                    <Link href="/" onClick={() => setMobileMenuOpen(false)} className="block text-slate-300 hover:text-amber-400 py-1">
-                        Accueil
-                    </Link>
-                    <Link href="/galerie" onClick={() => setMobileMenuOpen(false)} className="block text-slate-300 hover:text-amber-400 py-1">
-                        ✨ Galerie des Sans-Papiers
-                    </Link>
-                    <Link href="/destins" onClick={() => setMobileMenuOpen(false)} className="block text-slate-300 hover:text-amber-400 py-1">
-                        👥 Destins
-                    </Link>
-                    <Link href="/videos" onClick={() => setMobileMenuOpen(false)} className="block text-slate-300 hover:text-amber-400 py-1">
-                        🎬 Vidéos & Archives
-                    </Link>
-                    <Link href="/a-propos" onClick={() => setMobileMenuOpen(false)} className="block text-slate-300 hover:text-amber-400 py-1">
-                        À Propos
-                    </Link>
-                    <Link href="/contact" onClick={() => setMobileMenuOpen(false)} className="block text-slate-300 hover:text-amber-400 py-1">
-                        Contact
-                    </Link>
-                    <Link href="/faire-un-don" onClick={() => setMobileMenuOpen(false)} className="block text-amber-400 font-semibold py-1">
-                        faire un don
-                    </Link>
-                    <Link href="/login" onClick={() => setMobileMenuOpen(false)} className="block text-amber-400 font-semibold py-1">
-                        🔒 Espace Association
-                    </Link>
+                <nav aria-label="Navigation mobile" className="border-t border-slate-800 bg-slate-900 px-4 py-4 lg:hidden">
+                    <ul className="mx-auto max-w-7xl space-y-1">
+                        <li>
+                            <Link href="/" onClick={closeMenus} className="block rounded-lg px-3 py-2.5 text-slate-300 hover:bg-slate-800 hover:text-amber-400">
+                                Accueil
+                            </Link>
+                        </li>
+                        {dossierGroups.map((dossier) => {
+                            const isOpen = activeDossier === dossier.id;
+
+                            return (
+                                <li key={dossier.id}>
+                                    <button
+                                        type="button"
+                                        aria-expanded={isOpen}
+                                        aria-controls={isOpen ? `mobile-dossier-${dossier.id}` : undefined}
+                                        onClick={() => toggleDossier(dossier.id)}
+                                        className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-slate-300 transition-colors hover:bg-slate-800 hover:text-amber-400"
+                                    >
+                                        {dossier.label}
+                                        <span aria-hidden="true" className="text-xs">{isOpen ? '▴' : '▾'}</span>
+                                    </button>
+                                    {isOpen && (
+                                        <ul id={`mobile-dossier-${dossier.id}`} className="ml-3 border-l border-slate-700 py-1 pl-3">
+                                            {dossier.links.map((link) => (
+                                                <li key={`${dossier.id}-${link.href}`}>
+                                                    <Link
+                                                        href={link.href}
+                                                        onClick={closeMenus}
+                                                        className="block rounded-lg px-3 py-2.5 text-sm text-slate-400 transition-colors hover:bg-slate-800 hover:text-amber-400"
+                                                    >
+                                                        {link.label}
+                                                    </Link>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
                 </nav>
             )}
         </header>

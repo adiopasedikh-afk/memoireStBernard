@@ -74,7 +74,6 @@ export default function LoginPage() {
                                 setPassword(e.target.value);
                                 if (errorMsg) setErrorMsg('');
                             }}
-                            placeholder="Ex : 580869"
                             className="w-full rounded-xl bg-slate-950 border border-slate-800 px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-amber-500 transition"
                         />
                     </div>
