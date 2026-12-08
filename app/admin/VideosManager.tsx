@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { apiRequest } from '@/app/lib/api';
 
@@ -38,19 +38,18 @@ export default function VideosManager({ initialVideos = [], onVideosChange }: Vi
   const [editDraft, setEditDraft] = useState<VideoArchive | null>(null);
   const [editSaving, setEditSaving] = useState(false);
 
-  const loadVideos = useCallback(async () => {
-    try {
-      const res = await apiRequest<{ data: VideoArchive[] }>('/api/admin/videos');
-      setVideos(res.data);
-      onVideosChange?.(res.data);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Impossible de charger les vidéos.');
-    }
-  }, [onVideosChange]);
-
   useEffect(() => {
-    if (initialVideos.length === 0) void loadVideos();
-  }, [initialVideos.length, loadVideos]);
+    if (initialVideos.length === 0) {
+      void apiRequest<{ data: VideoArchive[] }>('/api/admin/videos')
+        .then((res) => {
+          setVideos(res.data);
+          onVideosChange?.(res.data);
+        })
+        .catch((error: unknown) => {
+          setErrorMessage(error instanceof Error ? error.message : 'Impossible de charger les vidéos.');
+        });
+    }
+  }, [initialVideos.length, onVideosChange]);
 
   const handleAddVideo = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -5,13 +5,13 @@ export default function EspaceChercheursPage() {
                 Espace chercheurs & étudiants
             </h1>
             <p className="text-slate-300 leading-relaxed">
-                Accès aux documents d'archives numérisés, dossiers académiques et ressources bibliographiques pour les travaux universitaires.
+                Accès aux documents d&apos;archives numérisés, dossiers académiques et ressources bibliographiques pour les travaux universitaires.
             </p>
 
             <div className="bg-slate-900 border border-slate-800 p-6 rounded-xl space-y-4">
-                <h2 className="text-lg font-semibold">Demande d'accès aux fonds documentaires</h2>
+                <h2 className="text-lg font-semibold">Demande d&apos;accès aux fonds documentaires</h2>
                 <p className="text-xs text-slate-400">
-                    Pour toute consultation spécifique ou travail de recherche, vous pouvez adresser une demande à notre équipe d'archivistes.
+                    Pour toute consultation spécifique ou travail de recherche, vous pouvez adresser une demande à notre équipe d&apos;archivistes.
                 </p>
             </div>
         </main>

@@ -20,7 +20,7 @@ export default function ContactPage() {
                     Nous Contacter
                 </h1>
                 <p className="text-slate-400 text-sm">
-                    Pour toute contribution d'archive, témoignage, demande de presse ou renseignement.
+                    Pour toute contribution d&apos;archive, témoignage, demande de presse ou renseignement.
                 </p>
             </div>
 
@@ -29,7 +29,7 @@ export default function ContactPage() {
                     <span className="text-4xl">✉️</span>
                     <h3 className="text-lg font-bold text-emerald-300">Message envoyé avec succès !</h3>
                     <p className="text-xs text-slate-300">
-                        Merci pour votre contribution. L'équipe de l'association vous répondra dans les plus brefs délais.
+                        Merci pour votre contribution. L&apos;équipe de l&apos;association vous répondra dans les plus brefs délais.
                     </p>
                 </div>
             ) : (
@@ -57,7 +57,7 @@ export default function ContactPage() {
                     <div>
                         <label className="block text-xs font-semibold text-slate-300 mb-1">Sujet</label>
                         <select className="w-full rounded-xl bg-slate-950 border border-slate-800 px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-amber-500">
-                            <option value="archive">Contribution d'archive / Photo / Vidéo</option>
+                            <option value="archive">Contribution d&apos;archive / Photo / Vidéo</option>
                             <option value="temoignage">Proposer un témoignage</option>
                             <option value="presse">Demande de presse ou média</option>
                             <option value="autre">Autre demande</option>

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { Suspense } from 'react';
 import { Inter } from 'next/font/google';
 import './globals.css';
 
@@ -6,6 +7,7 @@ import './globals.css';
 import { Navbar } from '@/app/components/Navbar';
 import { Footer } from '@/app/components/Footer';
 import { PwaRegister } from '@/app/components/PwaRegister';
+import SiteActivityTracker from '@/app/components/SiteActivityTracker';
 
 const inter = Inter({ subsets: ['latin'] });
 
@@ -44,6 +46,9 @@ export default function RootLayout({
       <body className={`${inter.className} bg-slate-950 text-slate-100 antialiased`}>
         {/* Enregistrement du Service Worker PWA */}
         <PwaRegister />
+        <Suspense fallback={null}>
+          <SiteActivityTracker />
+        </Suspense>
 
         {/* Le Header s'affiche en haut de chaque page */}
         <Navbar />

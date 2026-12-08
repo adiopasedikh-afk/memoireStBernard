@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { apiRequest } from '@/app/lib/api';
 
@@ -35,21 +35,22 @@ export default function DestinsManager({ initialPortraits = [], onPortraitsChang
   const [selectedPortraitId, setSelectedPortraitId] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [editDraft, setEditDraft] = useState<DestinsPortrait | null>(null);
+  const [editPhotoFile, setEditPhotoFile] = useState<File | null>(null);
+  const [editPhotoFileKey, setEditPhotoFileKey] = useState(0);
   const [editSaving, setEditSaving] = useState(false);
 
-  const loadPortraits = useCallback(async () => {
-    try {
-      const res = await apiRequest<{ data: DestinsPortrait[] }>('/api/admin/destins');
-      setPortraits(res.data);
-      onPortraitsChange?.(res.data);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Impossible de charger les portraits.');
-    }
-  }, [onPortraitsChange]);
-
   useEffect(() => {
-    if (initialPortraits.length === 0) void loadPortraits();
-  }, [initialPortraits.length, loadPortraits]);
+    if (initialPortraits.length === 0) {
+      void apiRequest<{ data: DestinsPortrait[] }>('/api/admin/destins')
+        .then((res) => {
+          setPortraits(res.data);
+          onPortraitsChange?.(res.data);
+        })
+        .catch((error: unknown) => {
+          setErrorMessage(error instanceof Error ? error.message : 'Impossible de charger les portraits.');
+        });
+    }
+  }, [initialPortraits.length, onPortraitsChange]);
 
   const handleAddPortrait = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,19 +149,28 @@ export default function DestinsManager({ initialPortraits = [], onPortraitsChang
       setErrorMessage('L’ordre d’affichage doit être un nombre entier.');
       return;
     }
+    if (editPhotoFile && editPhotoFile.size > 8 * 1024 * 1024) {
+      setErrorMessage('La photo ne doit pas dépasser 8 Mo.');
+      return;
+    }
     setEditSaving(true);
     setErrorMessage('');
     setSuccessMessage('');
     try {
-      const updatedPortrait = await apiRequest<DestinsPortrait>(`/api/admin/destins/${editDraft.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          name: editDraft.name,
-          role: editDraft.role,
-          bio: editDraft.bio || '',
-          image_url: editDraft.image_url,
-          display_order: Number(editDraft.display_order ?? 0),
-        }),
+      const formData = new FormData();
+      formData.append('name', editDraft.name.trim());
+      formData.append('role', editDraft.role.trim());
+      formData.append('bio', editDraft.bio || '');
+      formData.append('display_order', String(Number(editDraft.display_order ?? 0)));
+      if (editPhotoFile) {
+        formData.append('file', editPhotoFile);
+      } else {
+        formData.append('image_url', editDraft.image_url.trim());
+      }
+
+      const updatedPortrait = await apiRequest<DestinsPortrait>(`/api/admin/destins/${editDraft.id}/edit`, {
+        method: 'POST',
+        body: formData,
       });
       const updatedPortraits = portraits
         .map((portrait) => portrait.id === updatedPortrait.id ? updatedPortrait : portrait)
@@ -169,6 +179,8 @@ export default function DestinsManager({ initialPortraits = [], onPortraitsChang
       onPortraitsChange?.(updatedPortraits);
       setSelectedPortraitId(null);
       setEditDraft(null);
+      setEditPhotoFile(null);
+      setEditPhotoFileKey((key) => key + 1);
       setSuccessMessage('Les modifications ont été enregistrées.');
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Impossible d’enregistrer les modifications.');
@@ -238,7 +250,7 @@ export default function DestinsManager({ initialPortraits = [], onPortraitsChang
             <textarea
               value={bio}
               onChange={(e) => setBio(e.target.value)}
-              rows={2}
+              rows={4}
               placeholder="Courte biographie ou description de l'engagement..."
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
             />
@@ -327,6 +339,8 @@ export default function DestinsManager({ initialPortraits = [], onPortraitsChang
                   onClick={() => {
                     setSelectedPortraitId(p.id);
                     setEditDraft({ ...p });
+                    setEditPhotoFile(null);
+                    setEditPhotoFileKey((key) => key + 1);
                     setIsAdding(false);
                     setErrorMessage('');
                   }}
@@ -336,14 +350,14 @@ export default function DestinsManager({ initialPortraits = [], onPortraitsChang
                     active ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'
                   }`}
                 >
-                  <div className="relative h-44 w-full bg-slate-900">
+                  <div className="relative h-56 w-full bg-slate-950">
                     <Image
                       src={p.image_url}
                       alt={p.name}
                       fill
                       unoptimized
                       sizes="(max-width: 640px) 100vw, 33vw"
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain"
                       onError={(e) => {
                         (e.target as HTMLElement).style.display = 'none';
                       }}
@@ -382,11 +396,28 @@ export default function DestinsManager({ initialPortraits = [], onPortraitsChang
             </label>
             <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
               Biographie
-              <textarea rows={3} value={editDraft.bio || ''} onChange={(event) => setEditDraft({ ...editDraft, bio: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
+              <textarea rows={5} value={editDraft.bio || ''} onChange={(event) => setEditDraft({ ...editDraft, bio: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
-              URL de la photo
-              <input type="url" required value={editDraft.image_url} onChange={(event) => setEditDraft({ ...editDraft, image_url: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
+              Choisir une photo depuis l’ordinateur (JPG, PNG, WebP ou GIF — 8 Mo max)
+              <input
+                key={editPhotoFileKey}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={(event) => setEditPhotoFile(event.target.files?.[0] || null)}
+                className="mt-1 w-full rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-amber-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-amber-800 hover:file:bg-amber-200"
+              />
+              {editPhotoFile && <span className="mt-1 block text-[11px] text-slate-500">{editPhotoFile.name}</span>}
+            </label>
+            <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
+              Ou utiliser une URL d’image
+              <input
+                type="url"
+                required={!editPhotoFile}
+                value={editDraft.image_url}
+                onChange={(event) => setEditDraft({ ...editDraft, image_url: event.target.value })}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
             </label>
             <label className="text-xs font-semibold text-slate-700">
               Ordre d’affichage
@@ -397,7 +428,7 @@ export default function DestinsManager({ initialPortraits = [], onPortraitsChang
             <button type="button" onClick={() => void handleDeletePortrait(editDraft.id)} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700">Supprimer</button>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => void handleToggleActive(editDraft)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">{editDraft.is_active ? 'Suspendre' : 'Réactiver'}</button>
-              <button type="button" onClick={() => { setSelectedPortraitId(null); setEditDraft(null); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Fermer</button>
+              <button type="button" onClick={() => { setSelectedPortraitId(null); setEditDraft(null); setEditPhotoFile(null); setEditPhotoFileKey((key) => key + 1); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Fermer</button>
               <button type="submit" disabled={editSaving} className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{editSaving ? 'Enregistrement...' : 'Enregistrer les modifications'}</button>
             </div>
           </div>

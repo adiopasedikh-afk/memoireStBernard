@@ -39,6 +39,26 @@ export default function FaireUnDonPage() {
                 Soutenez les actions de notre association.
             </p>
 
+            <aside
+                role="note"
+                className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+            >
+                <h2 className="mb-2 font-bold">Paiement en phase de test</h2>
+                <p className="mb-2">
+                    Vous pouvez tester le parcours de don, mais aucun paiement réel ne sera prélevé.
+                    Les dons réels seront ouverts après la déclaration de l’association et l’ouverture
+                    de son compte bancaire.
+                </p>
+                <p className="mb-2">
+                    Sur la page Stripe, utilisez uniquement cette carte de test :{' '}
+                    <strong>4242 4242 4242 4242</strong>, une date d’expiration future et n’importe
+                    quel CVC. N’utilisez pas votre véritable carte bancaire.
+                </p>
+                <p>
+                    Cette carte fonctionne uniquement pendant la phase de test Stripe.
+                </p>
+            </aside>
+
             {/* Choix des montants */}
             <div className="grid grid-cols-3 gap-3 mb-4">
                 {[10, 20, 50].map((amount) => (

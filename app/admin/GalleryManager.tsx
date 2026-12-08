@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { apiRequest } from '@/app/lib/api';
 
@@ -40,7 +40,7 @@ export default function GalleryManager({ initialItems = [], onItemsChange }: Gal
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [fetching, setFetching] = useState(false);
+  const [fetching, setFetching] = useState(initialItems.length === 0);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -48,22 +48,19 @@ export default function GalleryManager({ initialItems = [], onItemsChange }: Gal
   const [editDraft, setEditDraft] = useState<GalleryItem | null>(null);
   const [editSaving, setEditSaving] = useState(false);
 
-  const loadItems = useCallback(async () => {
-    setFetching(true);
-    try {
-      const res = await apiRequest<{ data: GalleryItem[] }>('/api/admin/gallery');
-      setItems(res.data);
-      onItemsChange?.(res.data);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Impossible de charger la galerie.');
-    } finally {
-      setFetching(false);
-    }
-  }, [onItemsChange]);
-
   useEffect(() => {
-    if (initialItems.length === 0) void loadItems();
-  }, [initialItems.length, loadItems]);
+    if (initialItems.length === 0) {
+      void apiRequest<{ data: GalleryItem[] }>('/api/admin/gallery')
+        .then((res) => {
+          setItems(res.data);
+          onItemsChange?.(res.data);
+        })
+        .catch((error: unknown) => {
+          setErrorMessage(error instanceof Error ? error.message : 'Impossible de charger la galerie.');
+        })
+        .finally(() => setFetching(false));
+    }
+  }, [initialItems.length, onItemsChange]);
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();

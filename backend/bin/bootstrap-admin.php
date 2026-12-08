@@ -18,7 +18,10 @@ try {
         exit(1);
     }
 
-    $insert = $pdo->prepare("INSERT INTO users (email, password_hash, role) VALUES (:email, :password_hash, 'admin')");
+    $insert = $pdo->prepare(
+        "INSERT INTO users (email, password_hash, role, email_verified_at)
+         VALUES (:email, :password_hash, 'admin', UTC_TIMESTAMP())"
+    );
     $insert->execute([
         'email' => $email,
         'password_hash' => password_hash($password, PASSWORD_DEFAULT),

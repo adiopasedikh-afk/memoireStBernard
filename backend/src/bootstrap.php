@@ -38,6 +38,197 @@ function envValue(string $name, ?string $default = null): ?string
     return $value === false ? $default : $value;
 }
 
+function sendResendEmail(
+    string $recipient,
+    string $subject,
+    string $body,
+    string $idempotencyKey
+): string {
+    $apiKey = trim((string) envValue('RESEND_API_KEY', ''));
+    $fromEmail = trim((string) envValue('RESEND_FROM_EMAIL', ''));
+    $replyTo = trim((string) envValue('RESEND_REPLY_TO', ''));
+
+    if ($apiKey === '' || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL) || !filter_var($replyTo, FILTER_VALIDATE_EMAIL)) {
+        throw new RuntimeException('The Resend email service is not configured with a valid API key, sender, and reply-to address.');
+    }
+    if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+        throw new RuntimeException('The member account does not have a valid email address.');
+    }
+    if (!function_exists('curl_init')) {
+        throw new RuntimeException('The PHP cURL extension is required to send Resend emails.');
+    }
+
+    $payload = json_encode([
+        'from' => 'Association Mémoires de Saint-Bernard <' . $fromEmail . '>',
+        'to' => [$recipient],
+        'reply_to' => $replyTo,
+        'subject' => $subject,
+        'text' => $body,
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+    $curl = curl_init('https://api.resend.com/emails');
+    if ($curl === false) {
+        throw new RuntimeException('Unable to initialize the Resend request.');
+    }
+
+    try {
+        $configured = curl_setopt_array($curl, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $apiKey,
+                'Content-Type: application/json',
+                'Idempotency-Key: ' . $idempotencyKey,
+            ],
+            CURLOPT_POSTFIELDS => $payload,
+        ]);
+        if (!$configured) {
+            throw new RuntimeException('Unable to configure the Resend request.');
+        }
+
+        $responseBody = curl_exec($curl);
+        $responseStatus = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        if ($responseBody === false) {
+            throw new RuntimeException('The Resend request failed: ' . curl_error($curl));
+        }
+    } finally {
+        curl_close($curl);
+    }
+
+    $response = json_decode($responseBody, true);
+    if ($responseStatus < 200 || $responseStatus >= 300) {
+        $providerMessage = is_array($response) && isset($response['message']) && is_string($response['message'])
+            ? substr($response['message'], 0, 500)
+            : 'No provider details were returned.';
+        throw new RuntimeException('Resend rejected the email (HTTP ' . $responseStatus . '): ' . $providerMessage);
+    }
+    if (!is_array($response) || !isset($response['id']) || !is_string($response['id']) || $response['id'] === '') {
+        throw new RuntimeException('Resend returned an invalid success response.');
+    }
+
+    return $response['id'];
+}
+
+function createAuthActionToken(PDO $pdo, int $userId, string $purpose, int $lifetimeSeconds): string
+{
+    if (!in_array($purpose, ['email_verification', 'password_reset'], true) || $lifetimeSeconds < 1) {
+        throw new InvalidArgumentException('The authentication action token configuration is invalid.');
+    }
+
+    $pdo->prepare(
+        'UPDATE auth_action_tokens
+         SET consumed_at = UTC_TIMESTAMP()
+         WHERE user_id = :user_id AND purpose = :purpose AND consumed_at IS NULL'
+    )->execute(['user_id' => $userId, 'purpose' => $purpose]);
+
+    $token = bin2hex(random_bytes(32));
+    $insert = $pdo->prepare(
+        'INSERT INTO auth_action_tokens (user_id, purpose, token_hash, expires_at)
+         VALUES (:user_id, :purpose, :token_hash, :expires_at)'
+    );
+    $insert->execute([
+        'user_id' => $userId,
+        'purpose' => $purpose,
+        'token_hash' => hash('sha256', $token),
+        'expires_at' => gmdate('Y-m-d H:i:s', time() + $lifetimeSeconds),
+    ]);
+
+    return $token;
+}
+
+function buildAuthActionLink(string $path, string $token): string
+{
+    if (!in_array($path, ['/verify-email', '/reset-password'], true)) {
+        throw new InvalidArgumentException('The authentication action path is invalid.');
+    }
+
+    $frontendUrl = rtrim(trim((string) envValue('APP_FRONTEND_URL', '')), '/');
+    $parts = parse_url($frontendUrl);
+    $frontendHost = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
+    $isLocalFrontend = in_array($frontendHost, ['localhost', '127.0.0.1', '::1'], true);
+    if (
+        !filter_var($frontendUrl, FILTER_VALIDATE_URL)
+        || !is_array($parts)
+        || !isset($parts['scheme'], $parts['host'])
+        || !in_array(strtolower($parts['scheme']), ['http', 'https'], true)
+        || isset($parts['user'])
+        || isset($parts['pass'])
+        || isset($parts['query'])
+        || isset($parts['fragment'])
+        || (!$isLocalFrontend && strtolower($parts['scheme']) !== 'https')
+    ) {
+        throw new RuntimeException('APP_FRONTEND_URL must be an absolute, secure frontend URL.');
+    }
+
+    return $frontendUrl . $path . '?' . http_build_query(['token' => $token], '', '&', PHP_QUERY_RFC3986);
+}
+
+function sendEmailVerificationLink(PDO $pdo, int $userId, string $email): void
+{
+    $token = createAuthActionToken($pdo, $userId, 'email_verification', 86400);
+    $link = buildAuthActionLink('/verify-email', $token);
+    sendResendEmail(
+        $email,
+        'Confirmez votre adresse e-mail',
+        "Bonjour,\n\nPour confirmer votre adresse e-mail et activer votre compte Mémoires de Saint-Bernard, ouvrez ce lien dans les prochaines 24 heures :\n\n"
+            . $link
+            . "\n\nSi vous n’attendiez pas ce message, vous pouvez l’ignorer.",
+        bin2hex(random_bytes(16))
+    );
+}
+
+function sendPasswordResetLink(PDO $pdo, int $userId, string $email): void
+{
+    $token = createAuthActionToken($pdo, $userId, 'password_reset', 3600);
+    $link = buildAuthActionLink('/reset-password', $token);
+    sendResendEmail(
+        $email,
+        'Réinitialisez votre mot de passe',
+        "Bonjour,\n\nUne demande de réinitialisation du mot de passe de votre compte Mémoires de Saint-Bernard a été reçue. Choisissez un nouveau mot de passe dans l’heure en ouvrant ce lien :\n\n"
+            . $link
+            . "\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message. Votre mot de passe ne sera pas modifié.",
+        bin2hex(random_bytes(16))
+    );
+}
+
+function allowPasswordResetRequest(PDO $pdo, string $email): bool
+{
+    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+    $identities = [
+        hash('sha256', 'email|' . strtolower($email) . '|ip|' . $ip) => 5,
+        hash('sha256', 'ip|' . $ip) => 30,
+    ];
+
+    $pdo->prepare(
+        'DELETE FROM auth_action_attempts
+         WHERE created_at < UTC_TIMESTAMP() - INTERVAL 1 DAY'
+    )->execute();
+
+    $countQuery = $pdo->prepare(
+        'SELECT COUNT(*) FROM auth_action_attempts
+         WHERE action = :action AND identity_hash = :identity_hash
+           AND created_at >= UTC_TIMESTAMP() - INTERVAL 15 MINUTE'
+    );
+    foreach ($identities as $identityHash => $limit) {
+        $countQuery->execute(['action' => 'password_reset', 'identity_hash' => $identityHash]);
+        if ((int) $countQuery->fetchColumn() >= $limit) {
+            return false;
+        }
+    }
+
+    $insert = $pdo->prepare(
+        'INSERT INTO auth_action_attempts (action, identity_hash)
+         VALUES (:action, :identity_hash)'
+    );
+    foreach (array_keys($identities) as $identityHash) {
+        $insert->execute(['action' => 'password_reset', 'identity_hash' => $identityHash]);
+    }
+
+    return true;
+}
+
 function detectBaseUrl(): string
 {
     $host = $_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? null;
@@ -201,7 +392,7 @@ function authenticatedUser(): array
         sendJson(401, ['error' => 'Authentication is required.']);
     }
 
-    $query = database()->prepare('SELECT id, email, role, is_active FROM users WHERE id = :id LIMIT 1');
+    $query = database()->prepare('SELECT id, email, role, is_active, auth_version FROM users WHERE id = :id LIMIT 1');
     $query->execute(['id' => $user['id']]);
     $currentUser = $query->fetch();
     if (!$currentUser || !(bool) $currentUser['is_active']) {
@@ -209,12 +400,18 @@ function authenticatedUser(): array
         session_destroy();
         sendJson(401, ['error' => 'Authentication is required.']);
     }
+    if ((int) $currentUser['auth_version'] !== (int) ($_SESSION['auth_version'] ?? 0)) {
+        $_SESSION = [];
+        session_destroy();
+        sendJson(401, ['error' => 'Your session has expired. Please sign in again.']);
+    }
 
     $_SESSION['user'] = [
         'id' => (int) $currentUser['id'],
         'email' => $currentUser['email'],
         'role' => $currentUser['role'],
     ];
+    $_SESSION['auth_version'] = (int) $currentUser['auth_version'];
 
     return $_SESSION['user'];
 }

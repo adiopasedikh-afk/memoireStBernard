@@ -12,12 +12,12 @@ export default function ChronologieLoisPage() {
                 <div className="border-l-2 border-amber-500 pl-4 py-2">
                     <span className="text-amber-500 font-bold text-sm">1993</span>
                     <h3 className="font-semibold">Lois Pasqua</h3>
-                    <p className="text-xs text-slate-400">Réforme du droit d'asile et du séjour des étrangers.</p>
+                    <p className="text-xs text-slate-400">Réforme du droit d&apos;asile et du séjour des étrangers.</p>
                 </div>
                 <div className="border-l-2 border-amber-500 pl-4 py-2">
                     <span className="text-amber-500 font-bold text-sm">1997</span>
                     <h3 className="font-semibold">Loi Debré</h3>
-                    <p className="text-xs text-slate-400">Durcissement des conditions d'entrée et de séjour.</p>
+                    <p className="text-xs text-slate-400">Durcissement des conditions d&apos;entrée et de séjour.</p>
                 </div>
             </div>
         </main>

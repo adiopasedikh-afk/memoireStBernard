@@ -17,6 +17,7 @@ interface AdminDashboard {
     pendingArticles: number;
     totalArticles: number;
     uniqueUsers: number;
+    uniqueVisitors30Days: number;
     totalDonations: number;
   };
   carouselSlides: CarouselSlide[];
@@ -150,6 +151,7 @@ export default function AdminPage() {
     { label: 'Contributions à valider', value: dashboard.metrics.pendingArticles, color: 'text-amber-600', tab: 'contributions' as AdminTab },
     { label: 'Total Contributions', value: dashboard.metrics.totalArticles, color: 'text-emerald-600', tab: 'contributions' as AdminTab },
     { label: 'Membres actifs', value: dashboard.metrics.uniqueUsers, color: 'text-indigo-600', tab: 'users' as AdminTab },
+    { label: 'Visiteurs uniques (30 jours)', value: dashboard.metrics.uniqueVisitors30Days, color: 'text-sky-600' },
     { label: 'Dons collectés', value: `${Number(dashboard.metrics.totalDonations || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`, color: 'text-purple-600' },
   ];
 
@@ -271,7 +273,7 @@ export default function AdminPage() {
       )}
 
       {/* Cartes statistiques (cliquables pour basculer directement sur le pavé correspondant) */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Statistiques">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-5" aria-label="Statistiques">
         {metrics.map((metric) => (
           <div
             key={metric.label}

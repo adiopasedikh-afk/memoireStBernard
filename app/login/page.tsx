@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { apiRequest } from '@/app/lib/api';
 
 export default function LoginPage() {
@@ -19,7 +20,7 @@ export default function LoginPage() {
         try {
             const result = await apiRequest<{ user: { role: string } }>('/api/auth/login', {
                 method: 'POST',
-                body: JSON.stringify({ email: email.trim(), password: password.trim() }),
+                body: JSON.stringify({ email: email.trim(), password }),
             });
 
             router.push(result.user.role === 'admin' ? '/admin' : '/dashboard');
@@ -92,6 +93,14 @@ export default function LoginPage() {
                         {loading ? 'Connexion en cours...' : 'Accéder à mon espace →'}
                     </button>
                 </form>
+                <p className="text-center text-sm">
+                    <Link href="/forgot-password" className="text-amber-400 hover:text-amber-300">
+                        Mot de passe oublié ?
+                    </Link>
+                </p>
+                <p className="text-center text-xs text-slate-500">
+                    Un nouveau compte doit confirmer son adresse e-mail avant la première connexion.
+                </p>
             </div>
         </main>
     );

@@ -101,7 +101,7 @@ export default function TemoignagesPage() {
                     Témoignages audio & vidéo
                 </h1>
                 <p className="text-sm text-slate-300 leading-relaxed max-w-2xl mx-auto">
-                    Collection d'entretiens, d'enregistrements sonores, de reportages et d'extraits vidéo retraçant l'histoire et les récits des acteurs du mouvement des sans-papiers de Saint-Bernard.
+                    Collection d&apos;entretiens, d&apos;enregistrements sonores, de reportages et d&apos;extraits vidéo retraçant l&apos;histoire et les récits des acteurs du mouvement des sans-papiers de Saint-Bernard.
                 </p>
             </header>
 

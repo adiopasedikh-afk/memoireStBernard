@@ -15,6 +15,134 @@ try {
         sendJson(200, ['status' => 'ok']);
     }
 
+    if ($method === 'POST' && $path === '/api/auth/verify-email') {
+        $body = readJsonBody();
+        $token = $body['token'] ?? null;
+        if (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/', $token)) {
+            sendJson(400, ['error' => 'Le lien de confirmation est invalide ou expiré.']);
+        }
+
+        $pdo = database();
+        $pdo->beginTransaction();
+        try {
+            $query = $pdo->prepare(
+                "SELECT id, user_id FROM auth_action_tokens
+                 WHERE token_hash = :token_hash AND purpose = 'email_verification'
+                   AND consumed_at IS NULL AND expires_at > UTC_TIMESTAMP()
+                 LIMIT 1 FOR UPDATE"
+            );
+            $query->execute(['token_hash' => hash('sha256', $token)]);
+            $actionToken = $query->fetch();
+            if (!$actionToken) {
+                $pdo->rollBack();
+                sendJson(400, ['error' => 'Le lien de confirmation est invalide ou expiré.']);
+            }
+
+            $pdo->prepare(
+                'UPDATE users SET email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP())
+                 WHERE id = :id'
+            )->execute(['id' => $actionToken['user_id']]);
+            $pdo->prepare(
+                'UPDATE auth_action_tokens SET consumed_at = UTC_TIMESTAMP()
+                 WHERE user_id = :user_id AND purpose = :purpose AND consumed_at IS NULL'
+            )->execute(['user_id' => $actionToken['user_id'], 'purpose' => 'email_verification']);
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+
+        sendJson(200, ['message' => 'Adresse e-mail confirmée. Vous pouvez vous connecter.']);
+    }
+
+    if ($method === 'POST' && $path === '/api/auth/forgot-password') {
+        $body = readJsonBody();
+        $email = strtolower(trim((string) ($body['email'] ?? '')));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            sendJson(400, ['error' => 'Saisissez une adresse e-mail valide.']);
+        }
+
+        $pdo = database();
+        if (!allowPasswordResetRequest($pdo, $email)) {
+            sendJson(429, ['error' => 'Trop de demandes. Réessayez dans quelques minutes.']);
+        }
+
+        $query = $pdo->prepare('SELECT id, email FROM users WHERE email = :email AND is_active = 1 LIMIT 1');
+        $query->execute(['email' => $email]);
+        $user = $query->fetch();
+        if ($user) {
+            try {
+                sendPasswordResetLink($pdo, (int) $user['id'], (string) $user['email']);
+            } catch (Throwable $error) {
+                error_log('[Saint-Bernard API] Password reset email could not be sent: ' . $error->getMessage());
+            }
+        }
+
+        sendJson(202, [
+            'message' => 'Si un compte actif correspond à cette adresse, un lien pourra être envoyé. Pour protéger les comptes, cette page ne confirme pas si un compte existe ni si le courriel a été remis. Si rien n’arrive, vérifiez les indésirables ou contactez l’administrateur.',
+        ]);
+    }
+
+    if ($method === 'POST' && $path === '/api/auth/reset-password') {
+        $body = readJsonBody();
+        $token = $body['token'] ?? null;
+        $password = $body['password'] ?? null;
+        if (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/', $token)) {
+            sendJson(400, ['error' => 'Le lien de réinitialisation est invalide ou expiré.']);
+        }
+        if (!is_string($password) || strlen($password) < 12 || strlen($password) > 1024) {
+            sendJson(400, ['error' => 'Le mot de passe doit contenir entre 12 et 1024 caractères.']);
+        }
+
+        $pdo = database();
+        $pdo->beginTransaction();
+        try {
+            $query = $pdo->prepare(
+                "SELECT id, user_id FROM auth_action_tokens
+                 WHERE token_hash = :token_hash AND purpose = 'password_reset'
+                   AND consumed_at IS NULL AND expires_at > UTC_TIMESTAMP()
+                 LIMIT 1 FOR UPDATE"
+            );
+            $query->execute(['token_hash' => hash('sha256', $token)]);
+            $actionToken = $query->fetch();
+            if (!$actionToken) {
+                $pdo->rollBack();
+                sendJson(400, ['error' => 'Le lien de réinitialisation est invalide ou expiré.']);
+            }
+
+            $update = $pdo->prepare(
+                'UPDATE users
+                 SET password_hash = :password_hash,
+                     email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP()),
+                     auth_version = auth_version + 1
+                 WHERE id = :id AND is_active = 1'
+            );
+            $update->execute([
+                'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+                'id' => $actionToken['user_id'],
+            ]);
+            if ($update->rowCount() !== 1) {
+                $pdo->rollBack();
+                sendJson(400, ['error' => 'Le lien de réinitialisation est invalide ou expiré.']);
+            }
+
+            $pdo->prepare(
+                "UPDATE auth_action_tokens SET consumed_at = UTC_TIMESTAMP()
+                 WHERE user_id = :user_id AND purpose = 'password_reset' AND consumed_at IS NULL"
+            )->execute(['user_id' => $actionToken['user_id']]);
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+
+        sendJson(200, ['message' => 'Mot de passe modifié. Vous pouvez vous connecter.']);
+    }
+
     if ($method === 'POST' && $path === '/api/auth/login') {
         $body = readJsonBody();
         $email = strtolower(trim((string) ($body['email'] ?? '')));
@@ -32,13 +160,16 @@ try {
             sendJson(429, ['error' => 'Too many login attempts. Please try again later.']);
         }
 
-        $query = $pdo->prepare('SELECT id, email, password_hash, role, is_active FROM users WHERE email = :email LIMIT 1');
+        $query = $pdo->prepare('SELECT id, email, password_hash, role, is_active, email_verified_at, auth_version FROM users WHERE email = :email LIMIT 1');
         $query->execute(['email' => $email]);
         $user = $query->fetch();
         if (!$user || !(bool) $user['is_active'] || !password_verify($password, $user['password_hash'])) {
             $pdo->prepare('INSERT INTO login_attempts (identity_hash) VALUES (:identity_hash)')
                 ->execute(['identity_hash' => $identityHash]);
             sendJson(401, ['error' => 'The email or password is incorrect.']);
+        }
+        if ($user['email_verified_at'] === null) {
+            sendJson(403, ['error' => 'Confirmez votre adresse e-mail avec le lien reçu avant de vous connecter.']);
         }
 
         $pdo->prepare('DELETE FROM login_attempts WHERE identity_hash = :identity_hash')
@@ -49,6 +180,7 @@ try {
             'email' => $user['email'],
             'role' => $user['role'],
         ];
+        $_SESSION['auth_version'] = (int) $user['auth_version'];
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
         $pdo->prepare('INSERT INTO connection_logs (id, email) VALUES (:id, :email)')
             ->execute(['id' => createUuid(), 'email' => $user['email']]);
@@ -64,6 +196,14 @@ try {
             'user' => authenticatedUser(),
             'csrfToken' => $_SESSION['csrf_token'] ?? null,
         ]);
+    }
+
+    if ($method === 'POST' && $path === '/api/auth/presence') {
+        $user = authenticatedUser();
+        requireCsrfToken();
+        database()->prepare('UPDATE users SET last_seen_at = UTC_TIMESTAMP() WHERE id = :id AND is_active = 1')
+            ->execute(['id' => $user['id']]);
+        sendJson(200, ['status' => 'ok']);
     }
 
     if ($method === 'POST' && $path === '/api/auth/logout') {
@@ -83,6 +223,25 @@ try {
         }
         session_destroy();
         sendJson(200, ['status' => 'ok']);
+    }
+
+    if ($method === 'POST' && $path === '/api/metrics/visitors') {
+        if (($_SESSION['user']['role'] ?? null) === 'admin') {
+            sendJson(200, ['status' => 'ignored']);
+        }
+
+        $sessionId = session_id();
+        if ($sessionId === '') {
+            sendJson(500, ['error' => 'Visitor tracking could not initialize a session.']);
+        }
+
+        $pdo = database();
+        $pdo->prepare(
+            'INSERT IGNORE INTO visitor_sessions (visit_date, session_hash)
+             VALUES (UTC_DATE(), :session_hash)'
+        )->execute(['session_hash' => hash('sha256', $sessionId)]);
+        $pdo->exec('DELETE FROM visitor_sessions WHERE visit_date < UTC_DATE() - INTERVAL 90 DAY');
+        sendJson(200, ['status' => 'tracked']);
     }
 
     if ($method === 'POST' && $path === '/api/member/messages') {
@@ -155,6 +314,15 @@ try {
     if ($method === 'GET' && $path === '/api/admin/member/messages') {
         requireAdmin();
         $messages = database()->query('SELECT m.id, m.subject, m.message, m.status, m.created_at, u.email FROM member_messages m JOIN users u ON u.id = m.user_id ORDER BY m.created_at DESC')->fetchAll();
+        $replyRows = database()->query('SELECT id, message_id, admin_email, body, sent_at FROM member_message_replies ORDER BY sent_at ASC')->fetchAll();
+        $repliesByMessage = [];
+        foreach ($replyRows as $reply) {
+            $repliesByMessage[$reply['message_id']][] = $reply;
+        }
+        foreach ($messages as &$message) {
+            $message['replies'] = $repliesByMessage[$message['id']] ?? [];
+        }
+        unset($message);
         sendJson(200, ['data' => $messages]);
     }
 
@@ -164,6 +332,64 @@ try {
         sendJson(200, ['data' => $uploads]);
     }
 
+    if ($method === 'POST' && preg_match('#^/api/admin/member/messages/([a-f0-9-]{36})/replies$#', $path, $matches)) {
+        $admin = requireAdmin();
+        requireCsrfToken();
+        $messageId = $matches[1];
+        $body = readJsonBody();
+        $replyText = $body['message'] ?? null;
+        if (!is_string($replyText) || trim($replyText) === '' || strlen(trim($replyText)) > 10000) {
+            sendJson(400, ['error' => 'La réponse est obligatoire et ne doit pas dépasser 10 000 caractères.']);
+        }
+        $replyText = trim($replyText);
+
+        $pdo = database();
+        $query = $pdo->prepare('SELECT m.subject, u.email FROM member_messages m JOIN users u ON u.id = m.user_id WHERE m.id = :id LIMIT 1');
+        $query->execute(['id' => $messageId]);
+        $memberMessage = $query->fetch();
+        if (!$memberMessage) sendJson(404, ['error' => 'Message membre introuvable.']);
+
+        $originalSubject = preg_replace('/[\r\n]+/', ' ', (string) $memberMessage['subject']);
+        if (!is_string($originalSubject)) {
+            throw new RuntimeException('Unable to prepare the member reply subject.');
+        }
+        $subject = preg_match('/^\s*re\s*:/i', $originalSubject) ? $originalSubject : 'Re: ' . $originalSubject;
+        $replyId = createUuid();
+        try {
+            $providerEmailId = sendResendEmail(
+                (string) $memberMessage['email'],
+                $subject,
+                $replyText,
+                $replyId
+            );
+        } catch (Throwable $error) {
+            error_log('[Saint-Bernard API] Member reply email was not confirmed by Resend: ' . $error->getMessage());
+            sendJson(502, ['error' => 'Resend n’a pas confirmé l’envoi. Vérifiez la configuration et l’activité Resend avant de réessayer afin d’éviter un doublon.']);
+        }
+
+        try {
+            $pdo->beginTransaction();
+            $insert = $pdo->prepare('INSERT INTO member_message_replies (id, message_id, admin_email, body, resend_email_id) VALUES (:id, :message_id, :admin_email, :body, :resend_email_id)');
+            $insert->execute([
+                'id' => $replyId,
+                'message_id' => $messageId,
+                'admin_email' => (string) $admin['email'],
+                'body' => $replyText,
+                'resend_email_id' => $providerEmailId,
+            ]);
+            $pdo->prepare("UPDATE member_messages SET status = 'read' WHERE id = :id")->execute(['id' => $messageId]);
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[Saint-Bernard API] Email was accepted but the member reply could not be saved: ' . $error->getMessage());
+            sendJson(500, ['error' => 'L’e-mail a été accepté par Resend, mais son historique n’a pas pu être enregistré. Vérifiez Resend avant tout nouvel envoi.']);
+        }
+
+        sendJson(201, ['success' => true, 'id' => $replyId]);
+    }
+
     if ($method === 'PATCH' && preg_match('#^/api/admin/member/messages/([a-f0-9-]{36})$#', $path, $matches)) {
         requireAdmin();
         requireCsrfToken();
@@ -171,10 +397,53 @@ try {
         sendJson(200, ['success' => true]);
     }
 
+    if ($method === 'DELETE' && preg_match('#^/api/admin/member/messages/([a-f0-9-]{36})$#', $path, $matches)) {
+        requireAdmin();
+        requireCsrfToken();
+        $delete = database()->prepare('DELETE FROM member_messages WHERE id = :id');
+        $delete->execute(['id' => $matches[1]]);
+        if ($delete->rowCount() === 0) sendJson(404, ['error' => 'Message membre introuvable.']);
+        sendJson(200, ['success' => true]);
+    }
+
     if ($method === 'PATCH' && preg_match('#^/api/admin/member/uploads/([a-f0-9-]{36})$#', $path, $matches)) {
         requireAdmin();
         requireCsrfToken();
         database()->prepare("UPDATE member_uploads SET status = 'reviewed' WHERE id = :id")->execute(['id' => $matches[1]]);
+        sendJson(200, ['success' => true]);
+    }
+
+    if ($method === 'DELETE' && preg_match('#^/api/admin/member/uploads/([a-f0-9-]{36})$#', $path, $matches)) {
+        requireAdmin();
+        requireCsrfToken();
+        $pdo = database();
+        $pdo->beginTransaction();
+        try {
+            $query = $pdo->prepare('SELECT file_url FROM member_uploads WHERE id = :id FOR UPDATE');
+            $query->execute(['id' => $matches[1]]);
+            $upload = $query->fetch();
+            if (!$upload) {
+                $pdo->rollBack();
+                sendJson(404, ['error' => 'Fichier membre introuvable.']);
+            }
+
+            $path = parse_url((string) $upload['file_url'], PHP_URL_PATH);
+            if (!is_string($path) || !preg_match('#^/api/media/member_uploads/([a-f0-9]{32}\.(?:jpg|png|webp|gif|pdf|txt))$#', $path, $fileMatches)) {
+                throw new RuntimeException('The member upload contains an invalid stored file URL.');
+            }
+            $storedFile = dirname(__DIR__) . '/storage/uploads/member_uploads/' . $fileMatches[1];
+            if (is_file($storedFile) && !unlink($storedFile)) {
+                throw new RuntimeException('Unable to remove the member upload.');
+            }
+
+            $pdo->prepare('DELETE FROM member_uploads WHERE id = :id')->execute(['id' => $matches[1]]);
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
         sendJson(200, ['success' => true]);
     }
 
@@ -340,6 +609,10 @@ try {
         $pendingArticles = (int) $pdo->query("SELECT COUNT(*) FROM contributions_goutte_dor WHERE status = 'pending'")->fetchColumn();
         $totalArticles = (int) $pdo->query('SELECT COUNT(*) FROM contributions_goutte_dor')->fetchColumn();
         $uniqueUsers = (int) $pdo->query('SELECT COUNT(DISTINCT LOWER(TRIM(email))) FROM connection_logs')->fetchColumn();
+        $uniqueVisitors30Days = (int) $pdo->query(
+            'SELECT COUNT(DISTINCT session_hash) FROM visitor_sessions
+             WHERE visit_date >= UTC_DATE() - INTERVAL 29 DAY'
+        )->fetchColumn();
         $totalDonations = (float) $pdo->query('SELECT COALESCE(SUM(amount), 0) FROM donations')->fetchColumn();
         $carouselSlides = $pdo->query('SELECT id, title, description, image_url, link_url, display_order, is_active, image_position FROM carousel_slides ORDER BY display_order ASC, created_at ASC')->fetchAll();
         $banners = $pdo->query('SELECT id, title, subtitle, image_url, link_url, button_text, button_url, is_active, duration_type, starts_at, ends_at, price_amount, payment_status, created_at FROM banners ORDER BY created_at DESC')->fetchAll();
@@ -353,6 +626,7 @@ try {
                 'pendingArticles' => $pendingArticles,
                 'totalArticles' => $totalArticles,
                 'uniqueUsers' => $uniqueUsers,
+                'uniqueVisitors30Days' => $uniqueVisitors30Days,
                 'totalDonations' => $totalDonations,
                 'totalBannerRevenue' => $totalBannerRevenue,
             ],
@@ -738,6 +1012,62 @@ try {
         requireAdmin();
         $items = database()->query('SELECT id, name, role, bio, image_url, display_order, is_active, created_at FROM destins_portraits ORDER BY display_order ASC, created_at ASC')->fetchAll();
         sendJson(200, ['data' => $items]);
+    }
+
+    if ($method === 'POST' && preg_match('#^/api/admin/destins/([a-f0-9-]{36})/edit$#', $path, $matches)) {
+        requireAdmin();
+        requireCsrfToken();
+        $id = $matches[1];
+        $pdo = database();
+        $query = $pdo->prepare('SELECT id, image_url, display_order FROM destins_portraits WHERE id = :id LIMIT 1');
+        $query->execute(['id' => $id]);
+        $portrait = $query->fetch();
+        if (!$portrait) sendJson(404, ['error' => 'Portrait introuvable.']);
+
+        $name = trim((string) ($_POST['name'] ?? ''));
+        $role = trim((string) ($_POST['role'] ?? ''));
+        $bio = trim((string) ($_POST['bio'] ?? ''));
+        $displayOrder = filter_var($_POST['display_order'] ?? $portrait['display_order'], FILTER_VALIDATE_INT);
+        $imageUrl = trim((string) ($_POST['image_url'] ?? $portrait['image_url']));
+
+        if ($name === '' || $role === '') {
+            sendJson(400, ['error' => 'Le nom et le rôle sont requis.']);
+        }
+        if ($displayOrder === false) {
+            sendJson(400, ['error' => 'L’ordre d’affichage doit être un nombre entier.']);
+        }
+
+        $uploadedUrl = saveUploadedFile('file', 'destins');
+        if ($uploadedUrl !== null) {
+            $imageUrl = $uploadedUrl;
+        }
+        if ($imageUrl === '') {
+            sendJson(400, ['error' => 'Une photo (fichier ou lien URL) est requise.']);
+        }
+
+        try {
+            $update = $pdo->prepare('UPDATE destins_portraits SET name = :name, role = :role, bio = :bio, image_url = :image_url, display_order = :display_order WHERE id = :id');
+            $update->execute([
+                'id' => $id,
+                'name' => $name,
+                'role' => $role,
+                'bio' => $bio === '' ? null : $bio,
+                'image_url' => $imageUrl,
+                'display_order' => (int) $displayOrder,
+            ]);
+        } catch (Throwable $error) {
+            if ($uploadedUrl !== null) {
+                $storedFile = dirname(__DIR__) . '/storage/uploads/destins/' . basename((string) parse_url($uploadedUrl, PHP_URL_PATH));
+                if (is_file($storedFile) && !unlink($storedFile)) {
+                    error_log('[Saint-Bernard API] Unable to remove a destins upload after portrait update failure.');
+                }
+            }
+            throw $error;
+        }
+
+        $select = $pdo->prepare('SELECT id, name, role, bio, image_url, display_order, is_active FROM destins_portraits WHERE id = :id LIMIT 1');
+        $select->execute(['id' => $id]);
+        sendJson(200, $select->fetch());
     }
 
     if (($method === 'PATCH' || $method === 'DELETE') && preg_match('#^/api/admin/destins/([a-f0-9-]{36})$#', $path, $matches)) {
@@ -1147,8 +1477,19 @@ try {
 
     if ($method === 'GET' && $path === '/api/admin/users') {
         requireAdmin();
-        $query = database()->query('SELECT id, email, role, is_active, created_at FROM users ORDER BY email ASC');
-        sendJson(200, ['data' => $query->fetchAll()]);
+        $query = database()->query(
+            'SELECT id, email, role, is_active, email_verified_at, created_at,
+                    CASE WHEN is_active = 1 AND last_seen_at >= UTC_TIMESTAMP() - INTERVAL 5 MINUTE
+                         THEN 1 ELSE 0 END AS is_online
+             FROM users
+             ORDER BY email ASC'
+        );
+        $users = $query->fetchAll();
+        foreach ($users as &$user) {
+            $user['is_online'] = (bool) $user['is_online'];
+        }
+        unset($user);
+        sendJson(200, ['data' => $users]);
     }
 
     if ($method === 'POST' && $path === '/api/admin/users') {
@@ -1168,20 +1509,63 @@ try {
             sendJson(400, ['error' => 'The requested role is invalid.']);
         }
 
+        $pdo = database();
         try {
-            $query = database()->prepare('INSERT INTO users (email, password_hash, role) VALUES (:email, :password_hash, :role)');
+            $query = $pdo->prepare(
+                'INSERT INTO users (email, password_hash, role, email_verified_at)
+                 VALUES (:email, :password_hash, :role, NULL)'
+            );
             $query->execute([
                 'email' => $email,
                 'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                 'role' => $role,
             ]);
+            $userId = (int) $pdo->lastInsertId();
         } catch (PDOException $error) {
             if ($error->getCode() === '23000') {
                 sendJson(409, ['error' => 'A user with this email already exists.']);
             }
             throw $error;
         }
-        sendJson(201, ['id' => (int) database()->lastInsertId(), 'email' => $email, 'role' => $role]);
+
+        try {
+            sendEmailVerificationLink($pdo, $userId, $email);
+        } catch (Throwable $error) {
+            error_log('[Saint-Bernard API] Account was created but its verification email could not be sent: ' . $error->getMessage());
+            sendJson(502, ['error' => 'Le compte a été créé mais le courriel de confirmation n’a pas pu être envoyé. Vérifiez la configuration Resend puis utilisez le renvoi du lien.']);
+        }
+
+        sendJson(201, [
+            'id' => $userId,
+            'email' => $email,
+            'role' => $role,
+            'email_verified_at' => null,
+            'message' => 'Le compte a été créé. Un courriel de confirmation a été envoyé.',
+        ]);
+    }
+
+    if ($method === 'POST' && preg_match('#^/api/admin/users/([1-9][0-9]*)/verification$#', $path, $matches)) {
+        requireAdmin();
+        requireCsrfToken();
+        $userId = (int) $matches[1];
+        $query = database()->prepare('SELECT email, email_verified_at FROM users WHERE id = :id LIMIT 1');
+        $query->execute(['id' => $userId]);
+        $user = $query->fetch();
+        if (!$user) {
+            sendJson(404, ['error' => 'User not found.']);
+        }
+        if ($user['email_verified_at'] !== null) {
+            sendJson(409, ['error' => 'This email address is already verified.']);
+        }
+
+        try {
+            sendEmailVerificationLink(database(), $userId, (string) $user['email']);
+        } catch (Throwable $error) {
+            error_log('[Saint-Bernard API] Account verification email could not be resent: ' . $error->getMessage());
+            sendJson(502, ['error' => 'Le courriel de confirmation n’a pas pu être envoyé. Vérifiez la configuration Resend puis réessayez.']);
+        }
+
+        sendJson(200, ['message' => 'Un nouveau courriel de confirmation a été envoyé.']);
     }
 
     if ($method === 'PATCH' && preg_match('#^/api/admin/users/([1-9][0-9]*)$#', $path, $matches)) {
@@ -1233,14 +1617,26 @@ try {
             }
 
             $query = $pdo->prepare(
-                'UPDATE users SET role = :role, is_active = :is_active, password_hash = COALESCE(:password_hash, password_hash) WHERE id = :id'
+                'UPDATE users
+                 SET role = :role,
+                     is_active = :is_active,
+                     password_hash = COALESCE(:password_hash, password_hash),
+                     auth_version = auth_version + :auth_version_increment
+                 WHERE id = :id'
             );
             $query->execute([
                 'role' => $nextRole,
                 'is_active' => $nextActive ? 1 : 0,
                 'password_hash' => $password === null ? null : password_hash($password, PASSWORD_DEFAULT),
+                'auth_version_increment' => $password === null ? 0 : 1,
                 'id' => $userId,
             ]);
+            if ($password !== null) {
+                $pdo->prepare(
+                    "UPDATE auth_action_tokens SET consumed_at = UTC_TIMESTAMP()
+                     WHERE user_id = :user_id AND purpose = 'password_reset' AND consumed_at IS NULL"
+                )->execute(['user_id' => $userId]);
+            }
             $pdo->commit();
         } catch (Throwable $error) {
             if ($pdo->inTransaction()) {

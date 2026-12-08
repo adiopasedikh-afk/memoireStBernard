@@ -11,7 +11,7 @@ export default function AProposPage() {
                     À Propos du Projet
                 </h1>
                 <p className="text-slate-400 text-sm leading-relaxed">
-                    Un espace numérique dédié à la conservation et au partage de l'histoire des luttes des Sans-Papiers de Saint-Bernard et du quartier de la Goutte d'Or (Paris 18ᵉ).
+                    Un espace numérique dédié à la conservation et au partage de l&apos;histoire des luttes des Sans-Papiers de Saint-Bernard et du quartier de la Goutte d&apos;Or (Paris 18ᵉ).
                 </p>
             </div>
 
@@ -19,21 +19,21 @@ export default function AProposPage() {
                 <div>
                     <h2 className="text-xl font-serif font-bold text-amber-400 mb-3">Notre Démarche Mémorielle</h2>
                     <p>
-                        Créé à l'occasion des 30 ans des événements du 23 août 1996, ce site vise à préserver la mémoire collective de l'évacuation de l'église Saint-Bernard de la Chapelle. Il rassemble des archives publiques, des chronologies historiques et des témoignages des acteurs de l'époque.
+                        Créé à l&apos;occasion des 30 ans des événements du 23 août 1996, ce site vise à préserver la mémoire collective de l&apos;évacuation de l&apos;église Saint-Bernard de la Chapelle. Il rassemble des archives publiques, des chronologies historiques et des témoignages des acteurs de l&apos;époque.
                     </p>
                 </div>
 
                 <div className="border-t border-slate-800 pt-6">
-                    <h2 className="text-xl font-serif font-bold text-amber-400 mb-3">L'Ancrage Territorial</h2>
+                    <h2 className="text-xl font-serif font-bold text-amber-400 mb-3">L&apos;Ancrage Territorial</h2>
                     <p>
-                        Ancré dans le 18ᵉ arrondissement de Paris, le projet met en lumière l'élan de fraternité populaire des habitants, des commerçants et des paroissiens de la Goutte d'Or face à la précarité juridique des travailleurs sans-papiers.
+                        Ancré dans le 18ᵉ arrondissement de Paris, le projet met en lumière l&apos;élan de fraternité populaire des habitants, des commerçants et des paroissiens de la Goutte d&apos;Or face à la précarité juridique des travailleurs sans-papiers.
                     </p>
                 </div>
 
                 <div className="border-t border-slate-800 pt-6">
                     <h2 className="text-xl font-serif font-bold text-amber-400 mb-3">Accès Ouvert & Éducatif</h2>
                     <p>
-                        L'ensemble des documents présentés dans la Galerie des Sans-Papiers et la section Destins est mis à disposition dans un cadre pédagogique, d'information citoyenne et de recherche historique.
+                        L&apos;ensemble des documents présentés dans la Galerie des Sans-Papiers et la section Destins est mis à disposition dans un cadre pédagogique, d&apos;information citoyenne et de recherche historique.
                     </p>
                 </div>
             </div>

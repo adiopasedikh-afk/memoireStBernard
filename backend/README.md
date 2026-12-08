@@ -8,10 +8,13 @@ This API is intended for PHP 8.2+ with PDO MySQL and MySQL 8.0+ (or a compatible
 2. Set `DB_NAME`, `DB_USER`, and `DB_PASSWORD` for a local MySQL database.
 3. Keep `.env` private; it is excluded from Git.
 4. Import `database/migrations/001_initial_schema.sql` into the database.
-5. On an existing database, apply each subsequent migration in order through `database/migrations/011_local_destins_portraits.sql`.
-6. Set the Next.js `NEXT_PUBLIC_API_URL` to `http://localhost:8098`.
-7. Set `APP_ORIGIN` to the exact local Next.js origin and `APP_BASE_URL` to the API origin.
-8. Start the API for local development:
+5. On an existing database, apply migrations `002` through `011` in order as needed to bring the schema up to date.
+6. Apply `database/migrations/012_member_message_replies.sql` after the `member_messages` table exists, on both fresh and existing databases.
+7. Apply `database/migrations/013_auth_email_workflows.sql` after the `users` table exists.
+8. Apply `database/migrations/014_admin_visitors_and_presence.sql` after migration `013`.
+9. Set the Next.js `NEXT_PUBLIC_API_URL` to `http://localhost:8098`.
+10. Set `APP_ORIGIN` to the exact local Next.js origin and `APP_BASE_URL` to the API origin.
+11. Start the API for local development:
 
 ```powershell
 php -S localhost:8098 -t backend/public backend/public/index.php
@@ -36,6 +39,8 @@ Unregister-ScheduledTask -TaskName 'Saint-Bernard Local PHP API'
 
 The API uses PHP sessions with HttpOnly cookies and CSRF tokens. The browser must send credentials on API requests. In production, the frontend should use its custom domain and the API its matching `api.` subdomain so they remain same-site; the browser request is still cross-origin and requires credentials.
 
+The admin dashboard reports distinct visitor sessions seen during the last 30 days. It stores only a SHA-256 hash of the existing PHP session identifier and the UTC visit date, excludes administrator sessions, stores no IP address, and removes records older than 90 days. Account presence is updated while an authenticated tab is visible; the admin user list shows accounts as online when their last-seen time is within five minutes and refreshes the status every 30 seconds.
+
 ## Initial administrator
 
 Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` in the process environment, then run:
@@ -55,8 +60,13 @@ The password is stored only as a password hash. The command refuses to run once 
 
 - `GET /api/health` — verifies that the API can connect to MySQL.
 - `POST /api/auth/login` — accepts `{ "email": "...", "password": "..." }`.
+- `POST /api/auth/verify-email` — confirms a one-time email token.
+- `POST /api/auth/forgot-password` — requests a password reset; returns a privacy-preserving response and is rate limited.
+- `POST /api/auth/reset-password` — accepts `{ "token": "...", "password": "..." }` and consumes the one-time token.
 - `GET /api/auth/me` — returns the authenticated user and a CSRF token.
+- `POST /api/auth/presence` — updates the authenticated account's last-seen time; requires `X-CSRF-Token`.
 - `POST /api/auth/logout` — requires `X-CSRF-Token`.
+- `POST /api/metrics/visitors` — counts one unique PHP session per day without storing IP addresses; visitor session hashes are deleted after 90 days.
 - `GET /api/banners` — lists active banners.
 - `GET /api/carousel-slides` — lists active slides.
 - `PATCH /api/admin/carousel-settings` — administrator-only pause or resume for automatic carousel playback; requires `X-CSRF-Token`.
@@ -65,7 +75,8 @@ The password is stored only as a password hash. The command refuses to run once 
 - `GET /api/media/{category}/{filename}` — serves validated uploaded files.
 - `GET /api/admin/dashboard` — administrator-only dashboard data.
 - `GET /api/admin/users` — administrator-only account list.
-- `POST /api/admin/users` — administrator-only account creation; requires `X-CSRF-Token`.
+- `POST /api/admin/users` — administrator-only account creation and verification email; requires `X-CSRF-Token`.
+- `POST /api/admin/users/{id}/verification` — administrator-only resend for an unverified account; requires `X-CSRF-Token`.
 - `PATCH /api/admin/users/{id}` — administrator-only role, status, or password update; requires `X-CSRF-Token`.
 - `POST /api/admin/banners` — administrator-only banner upload and creation.
 - `PATCH /api/admin/banners/{id}` — administrator-only banner text, button link, duration, price, payment, and publication updates; requires `X-CSRF-Token`.
@@ -73,6 +84,7 @@ The password is stored only as a password hash. The command refuses to run once 
 - `POST /api/admin/carousel-slides` — administrator-only slide upload and creation.
 - `PATCH /api/admin/carousel-slides/{id}` — administrator-only slide title, description, link, order, crop position, and publication updates; requires `X-CSRF-Token`.
 - `DELETE /api/admin/carousel-slides/{id}` — administrator-only slide deletion; requires `X-CSRF-Token`.
+- `POST /api/admin/destins/{id}/edit` — administrator-only portrait metadata and optional photo upload (JPG, PNG, WebP, or GIF; maximum 8 MB); requires `X-CSRF-Token`.
 - `PATCH` and `DELETE /api/admin/gallery/{id}`, `/api/admin/destins/{id}`, and `/api/admin/videos/{id}` — administrator-only content updates or deletion; require `X-CSRF-Token`.
 - `GET /api/admin/contributions` — administrator-only contribution list.
 - `POST /api/admin/contributions` — administrator-only creation on behalf of an association account; submissions start pending. The admin editor stores its limited rich-text document in a validated `sb-rich-v1:` format.
@@ -80,6 +92,23 @@ The password is stored only as a password hash. The command refuses to run once 
 - `DELETE /api/admin/contributions/{id}` — administrator-only permanent deletion, including an attached upload.
 - `POST /api/stripe/checkout` — creates a Stripe Checkout session.
 - `POST /api/stripe/webhook` — verifies and records Stripe payment events.
+- `GET /api/admin/member/messages` and `GET /api/admin/member/uploads` — administrator-only inbox lists with message reply history.
+- `PATCH /api/admin/member/messages/{id}` and `PATCH /api/admin/member/uploads/{id}` — administrator-only read/review status updates; require `X-CSRF-Token`.
+- `GET /api/admin/member/uploads/{id}/download` — administrator-only private file download.
+- `POST /api/admin/member/messages/{id}/replies` — administrator-only reply to a member by email; requires `X-CSRF-Token`.
+- `DELETE /api/admin/member/messages/{id}` and `DELETE /api/admin/member/uploads/{id}` — administrator-only permanent deletion; require `X-CSRF-Token`. Deleting an upload also removes its stored file.
+
+Member reply emails are sent through Resend. Before enabling replies, ensure PHP's cURL extension is available, apply migration `012_member_message_replies.sql`, configure `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `RESEND_REPLY_TO` in the backend's private environment, and verify the sender domain in Resend. Never put the API key in frontend code or commit it.
+
+Account verification and password recovery also use Resend. Set `APP_FRONTEND_URL` to the frontend origin (for production, `https://www.sanspapiersaintbernard.site`) and configure the same private Resend variables on the PHP backend. New accounts remain unable to sign in until the recipient confirms the emailed link; verification links expire after 24 hours. Existing accounts are grandfathered as verified by migration `013` to avoid locking them out. Password-reset links expire after one hour, are single-use, and are rate-limited; the request response does not disclose whether an account exists. If Resend cannot send, the server logs the failure and the user is told that delivery is not confirmed.
+
+Before deploying migration `013`, suspend any test accounts with addresses that are not real mailboxes. Existing accounts are grandfathered as verified; only accounts created after the migration require email confirmation.
+
+Run the focused authentication helper tests with:
+
+```powershell
+php backend/tests/auth-email-workflows-test.php
+```
 
 PDF contributions are read in the browser: selectable text is extracted directly, and pages without a text layer are processed with French OCR. The original PDF remains attached, while the extracted text is submitted as the contribution content. Keep the frontend's self-hosted OCR assets in `public/ocr` when deploying; PDFs are not sent to an external OCR service. PDF extraction is limited to 30 pages and 8 MB.
 

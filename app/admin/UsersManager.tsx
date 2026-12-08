@@ -8,7 +8,9 @@ interface ManagedUser {
   email: string;
   role: 'admin' | 'member';
   is_active: boolean | number;
+  email_verified_at: string | null;
   created_at: string;
+  is_online: boolean;
 }
 
 export default function UsersManager() {
@@ -30,7 +32,7 @@ export default function UsersManager() {
 
   useEffect(() => {
     let cancelled = false;
-    async function loadInitialUsers() {
+    async function refreshUsers() {
       try {
         const result = await loadUsers();
         if (!cancelled) setUsers(result);
@@ -41,9 +43,14 @@ export default function UsersManager() {
       }
     }
 
-    loadInitialUsers();
+    void refreshUsers();
+    const refreshInterval = window.setInterval(() => {
+      void refreshUsers();
+    }, 30_000);
+
     return () => {
       cancelled = true;
+      window.clearInterval(refreshInterval);
     };
   }, [loadUsers]);
 
@@ -53,20 +60,35 @@ export default function UsersManager() {
     setErrorMessage('');
     setSuccessMessage('');
     try {
-      await apiRequest('/api/admin/users', {
+      const result = await apiRequest<{ message: string }>('/api/admin/users', {
         method: 'POST',
         body: JSON.stringify({ email, password, role }),
       });
       setEmail('');
       setPassword('');
       setRole('member');
-      setSuccessMessage('Le compte a été créé.');
+      setSuccessMessage(result.message);
       setIsAdding(false);
       setSelectedUserId(null);
       setEditRole('member');
       setUsers(await loadUsers());
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Impossible de créer le compte.');
+      if (error instanceof ApiError && error.status === 502) {
+        try {
+          const refreshedUsers = await loadUsers();
+          setUsers(refreshedUsers);
+          const createdUser = refreshedUsers.find((user) => user.email === email.trim().toLowerCase());
+          if (createdUser) {
+            setSelectedUserId(createdUser.id);
+            setIsAdding(false);
+          }
+        } catch (refreshError) {
+          setErrorMessage(
+            `${error.message} ${refreshError instanceof Error ? refreshError.message : 'La liste des comptes n’a pas pu être actualisée.'}`,
+          );
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -75,6 +97,7 @@ export default function UsersManager() {
   const updateUser = async (user: ManagedUser, changes: { role?: 'admin' | 'member'; isActive?: boolean }) => {
     setErrorMessage('');
     setSuccessMessage('');
+    setLoading(true);
     try {
       await apiRequest(`/api/admin/users/${user.id}`, {
         method: 'PATCH',
@@ -86,6 +109,24 @@ export default function UsersManager() {
       setUsers(await loadUsers());
     } catch (error) {
       setErrorMessage(error instanceof ApiError ? error.message : 'Impossible de modifier le compte.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resendVerification = async (user: ManagedUser) => {
+    setErrorMessage('');
+    setSuccessMessage('');
+    setLoading(true);
+    try {
+      const result = await apiRequest<{ message: string }>(`/api/admin/users/${user.id}/verification`, {
+        method: 'POST',
+      });
+      setSuccessMessage(result.message);
+    } catch (error) {
+      setErrorMessage(error instanceof ApiError ? error.message : 'Impossible de renvoyer le lien de confirmation.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -146,6 +187,7 @@ export default function UsersManager() {
       <ul className="divide-y divide-slate-800">
         {users.map((user) => {
           const isActive = user.is_active === true || user.is_active === 1;
+          const isOnline = user.is_online === true;
           return (
             <li key={user.id} className="py-2">
               <button
@@ -162,7 +204,16 @@ export default function UsersManager() {
               >
                 <span>
                 <p className="font-medium">{user.email}</p>
-                <p className="text-xs text-slate-400">{isActive ? 'Actif' : 'Désactivé'}</p>
+                <p className="text-xs text-slate-400">
+                  {isActive ? 'Actif' : 'Désactivé'} · {user.email_verified_at ? 'E-mail confirmé' : 'E-mail à confirmer'} ·{' '}
+                  <span className={`inline-flex items-center gap-1 ${isOnline ? 'text-emerald-300' : 'text-slate-400'}`}>
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-slate-500'}`}
+                    />
+                    {isOnline ? 'En ligne' : 'Hors ligne'}
+                  </span>
+                </p>
                 </span>
                 <span className="text-xs text-slate-400">{user.role === 'admin' ? 'Administrateur' : 'Membre'}</span>
               </button>
@@ -185,8 +236,18 @@ export default function UsersManager() {
               </select>
             </label>
             <div className="flex flex-wrap justify-end gap-2 border-t border-slate-800 pt-3">
+              {!selectedUser.email_verified_at && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => resendVerification(selectedUser)}
+                  className="rounded-lg border border-amber-500/60 px-3 py-2 text-xs text-amber-200 disabled:opacity-50"
+                >
+                  Renvoyer le lien de confirmation
+                </button>
+              )}
               <button type="button" onClick={() => { setSelectedUserId(null); setEditRole('member'); }} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Fermer</button>
-              <button type="button" onClick={() => updateUser(selectedUser, { isActive: !isActive })} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">{isActive ? 'Suspendre le compte' : 'Réactiver le compte'}</button>
+              <button type="button" disabled={loading} onClick={() => updateUser(selectedUser, { isActive: !isActive })} className="rounded-lg border border-slate-700 px-3 py-2 text-xs disabled:opacity-50">{isActive ? 'Suspendre le compte' : 'Réactiver le compte'}</button>
               <button type="button" disabled={loading || selectedUser.role === editRole} onClick={() => updateUser(selectedUser, { role: editRole })} className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">Enregistrer le rôle</button>
             </div>
           </div>
