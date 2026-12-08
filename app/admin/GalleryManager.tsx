@@ -382,14 +382,14 @@ export default function GalleryManager({ initialItems = [], onItemsChange }: Gal
                     active ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'
                   }`}
                 >
-                  <div className="relative h-36 w-full bg-slate-900">
+                  <div className="relative h-48 w-full bg-slate-950">
                     <Image
                       src={item.url}
                       alt={item.title}
                       fill
                       unoptimized
                       sizes="(max-width: 640px) 100vw, 33vw"
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain"
                       onError={(e) => {
                         (e.target as HTMLElement).style.display = 'none';
                       }}
